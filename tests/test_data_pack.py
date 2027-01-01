@@ -129,6 +129,41 @@ def test_context_manager_load(tmp_path: Path):
     assert p2 == p1
 
 
+def test_context_manager_existing(tmp_path: Path):
+    with DataPack(path=tmp_path / "foobar") as p1:
+        p1["hello:world"] = Function(["say hello"])
+
+    with DataPack(path=tmp_path / "foobar") as p2:
+        p2["hello:other"] = Function(["say other"])
+
+    assert dict(DataPack(path=tmp_path / "foobar").functions) == {
+        "hello:world": Function(["say hello"]),
+        "hello:other": Function(["say other"]),
+    }
+
+
+def test_overwrite_loaded(tmp_path: Path):
+    p1 = DataPack("foobar")
+    p1["hello:world"] = Function(["say hello"])
+    p1["hello:old_name"] = Function(["say renamed"])
+    p1.overlays["thing"]["hello:world"] = Function(["say overlay"])
+    path = p1.save(tmp_path)
+
+    p2 = DataPack(path=path)
+    p2["hello:new_name"] = p2.functions.pop("hello:old_name")
+    assert p2.save(overwrite=True) == path
+    assert p2.save(overwrite=True) == path
+
+    p3 = DataPack(path=path)
+    assert dict(p3.functions) == {
+        "hello:world": Function(["say hello"]),
+        "hello:new_name": Function(["say renamed"]),
+    }
+    assert dict(p3.overlays["thing"].functions) == {
+        "hello:world": Function(["say overlay"]),
+    }
+
+
 def test_context_manager_zipped(tmp_path: Path):
     with DataPack(path=tmp_path / "foobar.zip") as p1:
         p1["hello:world"] = Function(["say hello"], tags=["minecraft:load"])
