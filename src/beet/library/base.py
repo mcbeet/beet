@@ -1678,6 +1678,7 @@ class Pack[NamespaceType: Namespace](
             if not overwrite:
                 raise PackOverwrite(output_path)
             if output_path.is_dir():
+                _load_files_inside(output_path, self.list_files())
                 shutil.rmtree(output_path)
             else:
                 output_path.unlink()
@@ -1711,6 +1712,19 @@ def _dump_files(origin: FileOrigin, files: Iterable[tuple[str, PackFile]]):
             Path(origin, *directory).resolve().mkdir(parents=True, exist_ok=True)
         for filename, f in entries:
             f.dump(origin, "/".join(directory + (filename,)))
+
+
+def _load_files_inside(directory: Path, files: Iterable[tuple[str, PackFile]]):
+    """Load the files that are still backed by a source inside the given directory."""
+    for _, item in files:
+        if item.source_path is None:
+            continue
+        source = Path(item.source_path)
+        # Symlinks can lead out of the directory or into it, so check both paths
+        if source.absolute().is_relative_to(
+            directory
+        ) or source.resolve().is_relative_to(directory):
+            item.set_content(item.get_content())
 
 
 def _update_with_none[K, V](dst: MutableMapping[K, V], src: Mapping[K, V | None]):

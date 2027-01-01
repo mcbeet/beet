@@ -80,6 +80,23 @@ def test_texture_mcmeta(snapshot: SnapshotFixture):
     assert snapshot("resource_pack") == pack
 
 
+def test_overwrite_loaded(tmp_path: Path):
+    icon = PngFile(Image.new("RGB", (32, 32), color="blue"))
+    texture = Texture(Image.new("RGB", (16, 16), color="red"), mcmeta={"animation": {}})
+
+    with ResourcePack(path=tmp_path / "custom", icon=icon) as p1:
+        p1["custom:hello"] = texture
+
+    with ResourcePack(path=tmp_path / "custom") as p2:
+        p2["custom:world"] = Texture(Image.new("RGB", (16, 16), color="green"))
+
+    p3 = ResourcePack(path=tmp_path / "custom")
+    assert p3.icon == icon
+    assert p3.textures["custom:hello"] == texture
+    assert p3.textures.keys() == {"custom:hello", "custom:world"}
+    assert p3.textures_mcmeta.keys() == {"custom:hello"}
+
+
 def test_sounds():
     pack = ResourcePack()
     pack["minecraft:block/note_block/banjo_1"] = Sound(
