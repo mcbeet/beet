@@ -63,6 +63,7 @@ __all__ = [
     "parse_bool",
     "parse_command",
     "parse_message",
+    "parse_quoted_resource_tag",
     "parse_root",
     "parse_selector_advancements",
     "parse_selector_scores",
@@ -73,6 +74,7 @@ __all__ = [
 
 
 import builtins
+import re
 from collections.abc import Iterator, Sequence
 from contextlib import nullcontext
 from dataclasses import dataclass, field
@@ -226,6 +228,9 @@ def get_default_parsers() -> dict[str, Parser]:
         "nbt_list_or_array_element": delegate("nbt"),
         "nbt_compound": NbtCompoundParser(delegate("nbt")),
         "nbt_list": NbtListParser(delegate("nbt")),
+        "nbt_list_or_tag": AlternativeParser(
+            [delegate("nbt_list"), parse_quoted_resource_tag]
+        ),
         "adjacent_nbt_compound": AdjacentConstraint(delegate("nbt_compound"), r"\{"),
         "nbt_path": NbtPathParser(
             integer_parser=delegate("integer"),
@@ -239,7 +244,7 @@ def get_default_parsers() -> dict[str, Parser]:
             [delegate("resource_location"), delegate("nbt_compound")]
         ),
         "resource_location_or_nbt_list": AlternativeParser(
-            [delegate("resource_location_or_nbt"), delegate("nbt_list")]
+            [delegate("resource_location_or_nbt"), delegate("nbt_list_or_tag")]
         ),
         "uuid": parse_uuid,
         "objective": BasicLiteralParser(AstObjective),
@@ -583,11 +588,8 @@ def get_default_parsers() -> dict[str, Parser]:
         "command:argument:minecraft:swing_animation": BasicLiteralParser(
             AstSwingAnimation
         ),
-        "command:argument:minecraft:slot_source": AlternativeParser(
-            [
-                delegate("item_slots"),
-                MultilineParser(delegate("resource_location_or_nbt")),
-            ]
+        "command:argument:minecraft:slot_source": _slot_source_parser(
+            "resource_location_or_nbt_list"
         ),
         ################################################################################
         # Macro line
@@ -596,6 +598,12 @@ def get_default_parsers() -> dict[str, Parser]:
         "macro_line_text": BasicLiteralParser(AstMacroLineText),
         "macro_line_variable": BasicLiteralParser(AstMacroLineVariable),
     }
+
+
+def _slot_source_parser(resource_parser: str) -> Parser:
+    return AlternativeParser(
+        [delegate("item_slots"), MultilineParser(delegate(resource_parser))]
+    )
 
 
 def get_parsers(version: VersionNumber = LATEST_MINECRAFT_VERSION) -> dict[str, Parser]:
@@ -616,6 +624,12 @@ def get_parsers(version: VersionNumber = LATEST_MINECRAFT_VERSION) -> dict[str, 
             delegate("json")
         )
         parsers["command:argument:minecraft:style"] = MultilineParser(delegate("json"))
+
+    if version < (26, 3):
+        parsers["nbt_list_or_tag"] = delegate("nbt_list")
+        parsers["command:argument:minecraft:slot_source"] = _slot_source_parser(
+            "resource_location_or_nbt"
+        )
 
     return parsers
 
@@ -1372,6 +1386,19 @@ RESOURCE_LOCATION_PATTERN = (
     r"#?(?:[0-9a-z_\-\.]+:(?:[0-9a-z_./-]+|(?![ \t\r]*\n[ \t]+\S))|[0-9a-z_./-]+)"
 )
 RESOURCE_LOCATION_REQUIRE_PATH_PATTERN = r"#?(?:[0-9a-z_\-\.]+:)?[0-9a-z_./-]+"
+
+
+def parse_quoted_resource_tag(stream: TokenStream) -> AstNbtValue:
+    """Keep inline resource tags as SNBT strings so they serialize with quotes."""
+    node = delegate("nbt", stream)
+    if (
+        isinstance(node, AstNbtValue)
+        and isinstance(node.value, String)
+        and node.value.startswith("#")
+        and re.fullmatch(RESOURCE_LOCATION_REQUIRE_PATH_PATTERN, node.value)
+    ):
+        return node
+    raise node.emit_error(InvalidSyntax("Expected quoted resource tag."))
 
 
 @dataclass

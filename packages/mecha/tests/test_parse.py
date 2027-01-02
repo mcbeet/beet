@@ -19,6 +19,47 @@ def test_command_examples(snapshot: SnapshotFixture, mc: Mecha):
     assert snapshot() == mc.serialize(ast)
 
 
+@pytest.mark.parametrize(
+    "command",
+    [
+        'item modify entity @s "#foo" "#bar"',
+        'item modify entity @s "#demo:slots/hotbar" demo:modifier',
+        'item modify entity @s weapon.mainhand "#demo:modifiers"',
+        "item modify entity @s [] []",
+        'execute if predicate "#demo:conditions" run say hello',
+    ],
+)
+def test_inline_resource_lists(mc: Mecha, command: str):
+    assert mc.serialize(mc.parse(command)) == command + "\n"
+
+
+@pytest.mark.parametrize(
+    "command",
+    [
+        "item modify entity @s #foo demo:modifier",
+        "item modify entity @s weapon.mainhand #bar",
+        'item modify entity @s weapon.mainhand "#bad tag"',
+        'item modify entity @s weapon.mainhand "not_a_tag"',
+    ],
+)
+def test_invalid_inline_resource_tags(mc: Mecha, command: str):
+    with pytest.raises(DiagnosticError):
+        mc.parse(command)
+
+
+def test_inline_resource_lists_before_26_3():
+    mc = Mecha(version="26.2")
+    with pytest.raises(DiagnosticError):
+        mc.parse('item modify entity @s weapon.mainhand "#bar"')
+    with pytest.raises(DiagnosticError):
+        mc.parse("[]", using="command:argument:minecraft:slot_source")
+
+
+def test_inline_resource_tag_for_single_resource(mc: Mecha):
+    with pytest.raises(DiagnosticError):
+        mc.parse('"#demo:tables"', using="command:argument:minecraft:loot_table")
+
+
 def test_multiline_command_examples(snapshot: SnapshotFixture, mc: Mecha):
     ast = mc.parse(MULTILINE_COMMAND_EXAMPLES, multiline=True)
     assert snapshot() == ast.dump()
